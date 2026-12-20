@@ -1,6 +1,6 @@
 [project]
 name = "bgeneral-mcp"
-version = "0.1.0"
+version = "0.0.1b0"
 description = "Read-only MCP server for Banco General (Panamá)"
 authors = [
     { name = "Fernando Gonzalez", email = "contacto@fernandogonzalez.dev" }

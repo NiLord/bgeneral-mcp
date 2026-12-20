@@ -38,7 +38,7 @@ wheels = [
 
 [[package]]
 name = "bgeneral-mcp"
-version = "0.1.0"
+version = "0.0.1b0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
