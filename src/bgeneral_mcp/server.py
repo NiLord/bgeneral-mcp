@@ -12,9 +12,11 @@ Security model:
 
 from __future__ import annotations
 
+import argparse
 import asyncio
+import os
 import time
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from mcp.server.mcpserver import MCPServer
@@ -683,7 +685,55 @@ async def resumen_gastos_mensual(month: int, year: int) -> dict[str, Any]:
     )
 
 
-def main() -> None:
+ALLOWED_HTTP_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="bgeneral-mcp",
+        description="Servidor MCP de solo consulta para Banco General (Panamá).",
+    )
+    parser.add_argument(
+        "--transport",
+        choices=("stdio", "streamable-http"),
+        default=os.environ.get("BGENERAL_TRANSPORT", "stdio"),
+        help="Transporte MCP (default: stdio o env BGENERAL_TRANSPORT).",
+    )
+    parser.add_argument(
+        "--host",
+        default=os.environ.get("BGENERAL_HOST", "127.0.0.1"),
+        help="Host para streamable-http (solo loopback: 127.0.0.1, localhost, ::1).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=int(os.environ.get("BGENERAL_PORT", "8765")),
+        help="Puerto TCP para streamable-http (default: 8765).",
+    )
+    parser.add_argument(
+        "--path",
+        default=os.environ.get("BGENERAL_HTTP_PATH", "/mcp"),
+        help="Ruta HTTP para streamable-http (default: /mcp).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_cli_args(argv)
+    transport: Literal["stdio", "streamable-http"] = args.transport
+    if transport == "streamable-http":
+        if args.host not in ALLOWED_HTTP_HOSTS:
+            raise ValueError(
+                f"Host no permitido '{args.host}'. Por seguridad, streamable-http solo permite loopback "
+                f"({', '.join(sorted(ALLOWED_HTTP_HOSTS))})."
+            )
+        mcp.run(
+            transport="streamable-http",
+            host=args.host,
+            port=args.port,
+            streamable_http_path=args.path,
+        )
+        return
     mcp.run(transport="stdio")
 
 
