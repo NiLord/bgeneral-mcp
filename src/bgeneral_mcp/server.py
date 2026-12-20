@@ -231,7 +231,16 @@ mcp = MCPServer(
         "Servidor MCP de SOLO CONSULTA para Banca en Línea de Banco General (Panamá). "
         "Todas las fechas normalizadas están en hora de Panamá (UTC-5). "
         "Nunca solicita ni almacena contraseñas ni tokens en el contexto del modelo. "
-        "Si no hay sesión activa o la sesión expiró, indica al usuario usar conectar_banco."
+        "Si no hay sesión activa o la sesión expiró, indica al usuario usar conectar_banco.\n\n"
+        "LIMITACIONES CONOCIDAS DE LA API DE BANCO GENERAL:\n"
+        "- Cuentas de ahorro/depósito: sí tienen desglose individual de compras en tránsito "
+        "mediante `obtener_compras_en_transito`.\n"
+        "- Tarjetas de crédito: la API web del banco NO expone el desglose individual de compras "
+        "en tránsito ni los movimientos del ciclo abierto posterior al último corte; solo expone "
+        "los montos totales en tránsito en `obtener_estado_tarjeta_credito` "
+        "(`realtime_balance.transitDebitBalance` / `transitCreditBalance`). Cuando el usuario "
+        "pregunte por compras en tránsito de una tarjeta, informa el monto total en tránsito y "
+        "aclara explícitamente que el detalle por comercio solo puede verse en la app móvil o banca en línea."
     ),
 )
 
@@ -307,9 +316,27 @@ async def obtener_estado_cuenta_ahorro(product_id: int) -> Any:
 async def obtener_compras_en_transito(product_id: int) -> Any:
     """Obtiene las compras en proceso/tránsito de una cuenta de ahorro (ya descontadas del disponible pero aún no posteadas).
 
-    Nota: Solo aplica a cuentas de ahorro. Para tarjetas de crédito, los montos totales en tránsito
-    (`transitDebitBalance` / `transitCreditBalance`) se consultan con `obtener_estado_tarjeta_credito`.
+    Solo aplica a cuentas de ahorro/depósito. Si se llama con una tarjeta de crédito u otro producto,
+    devuelve `UNSUPPORTED_PRODUCT` indicando que la API no expone el desglose por comercio para tarjetas.
     """
+    raw_products = await session.call_readonly("GET", "/o/api/dashboard/product")
+    if isinstance(raw_products, dict) and raw_products.get("error"):
+        return raw_products
+
+    accounts = extract_accounts(raw_products)
+    matched = next((a for a in accounts if str(a.get("portal_id")) == str(product_id)), None)
+    if matched is not None and not is_saving_account(matched):
+        return {
+            "error": "UNSUPPORTED_PRODUCT",
+            "product_id": product_id,
+            "product_type": matched.get("product_type"),
+            "message": (
+                "Las compras en tránsito detalladas solo están disponibles para cuentas de ahorro. "
+                "Para tarjetas de crédito la API del banco no expone el desglose individual; "
+                "consulta el monto total en tránsito con obtener_estado_tarjeta_credito."
+            ),
+        }
+
     return await session.call_readonly("GET", f"/o/api/product-info/saving-account/trx-transit/{product_id}")
 
 
@@ -376,6 +403,11 @@ async def obtener_estado_tarjeta_credito(product_id: int) -> dict[str, Any]:
     return {
         "statement_state": state,
         "realtime_balance": balance,
+        "limitations": (
+            "La API de Banco General solo expone los montos totales en tránsito "
+            "(transitDebitBalance / transitCreditBalance), no el listado individual de comercios "
+            "en tránsito ni los movimientos posteriores al último corte."
+        ),
         "note": (
             "`realtime_balance` refleja el saldo disponible y montos en tránsito en tiempo real; "
             "`statement_state` refleja la foto al último corte/sincronización."
@@ -385,10 +417,10 @@ async def obtener_estado_tarjeta_credito(product_id: int) -> dict[str, Any]:
 
 @mcp.tool()
 async def obtener_movimientos_tarjeta_credito(product_id: int, month: int, year: int) -> Any:
-    """Obtiene los movimientos posteados de una tarjeta de crédito para un período de corte (mes 1-12 y año).
+    """Obtiene los movimientos ya posteados de estados de cuenta cerrados de una tarjeta de crédito (hasta `lastStatementBankDate`).
 
-    Nota: Si el período corresponde al ciclo abierto posterior al último corte o a un mes futuro,
-    el banco responde HTTP 400 porque aún no existe estado de cuenta cerrado.
+    No incluye compras en tránsito ni movimientos del ciclo abierto posterior al último corte.
+    Si se consulta un período abierto o futuro aún sin corte, el banco responde HTTP 400 (`NO_STATEMENT_FOR_PERIOD`).
     """
     res = await session.call_readonly(
         "POST",
@@ -543,7 +575,8 @@ async def buscar_transacciones(
     - `init_date` y `end_date`: formato `YYYY-MM-DD` (hora de Panamá UTC-5).
     - `query`: texto a buscar en descripción, categoría o nombre de cuenta.
     - `direction`: `'debit'` (gastos/salidas) o `'credit'` (ingresos/abonos).
-    - `include_pending`: incluye compras en tránsito (no posteadas aún) en un listado separado.
+    - `include_pending`: incluye compras en tránsito **únicamente de cuentas de ahorro** en `pending`
+      (las tarjetas de crédito no exponen su desglose en tránsito vía API, solo su monto total en `obtener_estado_tarjeta_credito`).
     """
     posted, pending, errors = await _collect_all_transactions(
         init_date,
@@ -566,7 +599,7 @@ async def buscar_transacciones(
         max_amount=max_amount,
         direction=direction,
     )
-    return {
+    result: dict[str, Any] = {
         "timezone": "America/Panama (UTC-5)",
         "range": {"init_date": init_date, "end_date": end_date},
         "posted_count": len(matched_posted),
@@ -575,6 +608,12 @@ async def buscar_transacciones(
         "pending": matched_pending,
         "errors": errors,
     }
+    if include_pending:
+        result["scope_note"] = (
+            "`pending` solo incluye compras en tránsito de cuentas de ahorro; las tarjetas de crédito "
+            "no exponen su desglose individual en tránsito vía API (solo su monto total en `obtener_estado_tarjeta_credito`)."
+        )
+    return result
 
 
 @mcp.tool()

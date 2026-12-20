@@ -36,17 +36,24 @@ def extract_accounts(dashboard_products: Any) -> list[dict[str, Any]]:
             for acc in product.get("accounts") or []:
                 if not isinstance(acc, dict):
                     continue
+                raw_pid = next(
+                    (
+                        val
+                        for val in (
+                            acc.get("sortId"),
+                            acc.get("id"),
+                            acc.get("portalId"),
+                            acc.get("productId"),
+                            product.get("sortId"),
+                            product.get("id"),
+                        )
+                        if val is not None
+                    ),
+                    None,
+                )
                 accounts.append(
                     {
-                        "portal_id": (
-                            acc.get("sortId")
-                            if acc.get("sortId") is not None
-                            else acc.get("id")
-                            if acc.get("id") is not None
-                            else acc.get("portalId")
-                            if acc.get("portalId") is not None
-                            else acc.get("productId")
-                        ),
+                        "portal_id": raw_pid,
                         "number": acc.get("number"),
                         "masked_number": acc.get("maskedNumber"),
                         "name": acc.get("name") or product.get("name") or "",
@@ -62,10 +69,12 @@ def extract_accounts(dashboard_products: Any) -> list[dict[str, Any]]:
 
 def is_saving_account(acc: dict[str, Any]) -> bool:
     ptype = f"{acc.get('product_type') or ''} {acc.get('group_type') or ''} {acc.get('name') or ''}".lower()
+    if any(tok in ptype for tok in ("credit", "tarjeta")):
+        return False
     type_code = acc.get("type_code")
     return (
-        any(tok in ptype for tok in ("saving", "ahorro", "checking", "corriente", "cta", "cuenta"))
-        or type_code in {1, 2}
+        any(tok in ptype for tok in ("deposit", "saving", "ahorro", "checking", "corriente", "cta", "cuenta"))
+        or type_code in {1, 2, 4}
     )
 
 
@@ -73,8 +82,8 @@ def is_credit_card(acc: dict[str, Any]) -> bool:
     ptype = f"{acc.get('product_type') or ''} {acc.get('group_type') or ''} {acc.get('name') or ''}".lower()
     type_code = acc.get("type_code")
     return (
-        any(tok in ptype for tok in ("credit", "tarjeta", "card", "visa", "mastercard"))
-        or type_code in {4}
+        any(tok in ptype for tok in ("credit", "tarjeta", "visa", "mastercard"))
+        or type_code in {43}
     )
 
 

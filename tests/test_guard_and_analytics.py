@@ -10,6 +10,7 @@ from bgeneral_mcp.analytics import (
     build_monthly_summary,
     deduplicate_transactions,
     epoch_ms_to_panama,
+    extract_accounts,
     filter_transactions,
     is_credit_card,
     is_saving_account,
@@ -125,10 +126,51 @@ class TestAnalyticsAndTimezone(unittest.TestCase):
         self.assertEqual(len(filter_transactions(posted, query="super")), 1)
 
     def test_account_classification_and_months_clamp(self) -> None:
-        self.assertTrue(is_credit_card({"name": "VISA CONNECTMILES SIGNATURE", "product_type": "TC", "type_code": 4}))
-        self.assertTrue(is_saving_account({"name": "Cuenta de Ahorros", "product_type": "CA", "type_code": 2}))
+        deposit = {"name": "Cuenta de Ahorros", "product_type": "product-deposit-account", "type_code": 4}
+        card = {"name": "VISA CONNECTMILES SIGNATURE", "product_type": "product-credit-card-account", "type_code": 43}
+        self.assertTrue(is_saving_account(deposit))
+        self.assertFalse(is_credit_card(deposit))
+        self.assertTrue(is_credit_card(card))
+        self.assertFalse(is_saving_account(card))
+
         now = datetime(2026, 12, 20, 14, 0, 0, tzinfo=PANAMA_TZ)
         self.assertEqual(months_in_range("2026-12-01", "2026-12-20", now=now), [(12, 2026)])
+
+    def test_extract_accounts_reads_product_sort_id(self) -> None:
+        raw = [
+            {
+                "name": "Cuentas",
+                "type": "SAVINGS",
+                "sortId": 1,
+                "products": [
+                    {
+                        "name": "Ahorros",
+                        "sortId": 2,
+                        "accounts": [
+                            {"name": "Cuenta Ahorro", "productType": "product-deposit-account", "type": 4}
+                        ],
+                    }
+                ],
+            },
+            {
+                "name": "Tarjetas",
+                "type": "CREDIT_CARD",
+                "sortId": 2,
+                "products": [
+                    {
+                        "name": "VISA",
+                        "sortId": 4,
+                        "accounts": [
+                            {"name": "VISA CONNECTMILES", "productType": "product-credit-card-account", "type": 43}
+                        ],
+                    }
+                ],
+            },
+        ]
+        accounts = extract_accounts(raw)
+        self.assertEqual([a["portal_id"] for a in accounts], [2, 4])
+        self.assertTrue(is_saving_account(accounts[0]))
+        self.assertTrue(is_credit_card(accounts[1]))
 
 
 if __name__ == "__main__":
