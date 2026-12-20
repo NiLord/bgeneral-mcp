@@ -29,8 +29,12 @@ Agrega esta entrada dentro de `"mcpServers"`:
 - `conectar_banco`: Abre Chrome para iniciar sesión manualmente.
 - `estado_sesion`: Verifica si la sesión en memoria sigue activa.
 - `desconectar_banco`: Limpia la sesión de memoria inmediatamente.
-- `obtener_productos`: Lista cuentas, tarjetas y saldos.
-- `obtener_proximas_transacciones`: Pagos/movimientos programados.
-- `obtener_ultimos_movimientos`: Últimos movimientos resumidos de un producto.
-- `obtener_estado_cuenta_ahorro`, `obtener_movimientos_ahorro`, `obtener_estado_mensual_ahorro`, `obtener_tarjetas_asociadas_ahorro`.
+- `obtener_productos`: Lista cuentas, tarjetas, préstamos y saldos.
+- `obtener_proximas_transacciones`: Próximas transacciones del dashboard.
+- `obtener_transacciones_programadas`, `obtener_historial_transaccion_programada`: Transacciones programadas a futuro e historial de ejecuciones.
+- `obtener_ultimos_movimientos`: Últimos movimientos resumidos de una cuenta de ahorro.
+- `obtener_estado_cuenta_ahorro`, `obtener_compras_en_transito`, `obtener_movimientos_ahorro`, `obtener_estado_mensual_ahorro`, `obtener_tarjetas_asociadas_ahorro`.
 - `obtener_estado_tarjeta_credito`, `obtener_movimientos_tarjeta_credito`, `obtener_gastos_por_categoria_tarjeta`, `obtener_historial_cortes_tarjeta`.
+- `obtener_estado_prestamo`, `obtener_pagos_prestamo`: Estado, saldos y desglose de pagos de préstamos/hipotecas.
+- `obtener_estado_pension`, `obtener_estado_mensual_pension`: Fondo Pro-Futuro.
+- `buscar_transacciones`, `resumen_gastos_mensual`: Búsqueda y resumen consolidado multi-cuenta.

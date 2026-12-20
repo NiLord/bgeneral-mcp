@@ -235,12 +235,14 @@ mcp = MCPServer(
         "LIMITACIONES CONOCIDAS DE LA API DE BANCO GENERAL:\n"
         "- Cuentas de ahorro/depósito: sí tienen desglose individual de compras en tránsito "
         "mediante `obtener_compras_en_transito`.\n"
-        "- Tarjetas de crédito: la API web del banco NO expone el desglose individual de compras "
-        "en tránsito ni los movimientos del ciclo abierto posterior al último corte; solo expone "
-        "los montos totales en tránsito en `obtener_estado_tarjeta_credito` "
+        "- Tarjetas de crédito: `obtener_movimientos_tarjeta_credito` (por defecto `month=0, year=0`) "
+        "y `buscar_transacciones` SÍ devuelven los movimientos ya posteados del ciclo abierto "
+        "posterior al último corte. Lo único que la API web del banco NO expone en detalle son "
+        "las compras y pagos que siguen **en tránsito / en proceso**; de esos solo expone los "
+        "montos totales en `obtener_estado_tarjeta_credito` "
         "(`realtime_balance.transitDebitBalance` / `transitCreditBalance`). Cuando el usuario "
         "pregunte por compras en tránsito de una tarjeta, informa el monto total en tránsito y "
-        "aclara explícitamente que el detalle por comercio solo puede verse en la app móvil o banca en línea."
+        "aclara que el detalle por comercio mientras siga en tránsito solo puede verse en la app móvil o banca en línea."
     ),
 )
 
@@ -406,7 +408,8 @@ async def obtener_estado_tarjeta_credito(product_id: int) -> dict[str, Any]:
         "limitations": (
             "La API de Banco General solo expone los montos totales en tránsito "
             "(transitDebitBalance / transitCreditBalance), no el listado individual de comercios "
-            "en tránsito ni los movimientos posteriores al último corte."
+            "que aún siguen en tránsito. Para los movimientos ya posteados del ciclo abierto "
+            "actual (posteriores al último corte), usa `obtener_movimientos_tarjeta_credito` con `month=0, year=0`."
         ),
         "note": (
             "`realtime_balance` refleja el saldo disponible y montos en tránsito en tiempo real; "
@@ -416,11 +419,14 @@ async def obtener_estado_tarjeta_credito(product_id: int) -> dict[str, Any]:
 
 
 @mcp.tool()
-async def obtener_movimientos_tarjeta_credito(product_id: int, month: int, year: int) -> Any:
-    """Obtiene los movimientos ya posteados de estados de cuenta cerrados de una tarjeta de crédito (hasta `lastStatementBankDate`).
+async def obtener_movimientos_tarjeta_credito(product_id: int, month: int = 0, year: int = 0) -> Any:
+    """Obtiene los movimientos ya posteados de una tarjeta de crédito.
 
-    No incluye compras en tránsito ni movimientos del ciclo abierto posterior al último corte.
-    Si se consulta un período abierto o futuro aún sin corte, el banco responde HTTP 400 (`NO_STATEMENT_FOR_PERIOD`).
+    - Con `month=0, year=0` (por defecto): devuelve los movimientos posteados del **ciclo abierto actual**
+      (posteriores al último corte).
+    - Con `month` (1-12) y `year`: devuelve los movimientos del estado de cuenta cerrado de ese período.
+
+    No incluye compras/pagos que aún sigan en tránsito (sin postear).
     """
     res = await session.call_readonly(
         "POST",
@@ -436,8 +442,8 @@ async def obtener_movimientos_tarjeta_credito(product_id: int, month: int, year:
             "error": "NO_STATEMENT_FOR_PERIOD",
             "status": 400,
             "message": (
-                f"No hay movimientos de estado de cuenta disponibles para {year}-{month:02d} "
-                "(ciclo abierto o período futuro aún sin corte)."
+                f"No hay estado de cuenta cerrado disponible para {year}-{month:02d}. "
+                "Para el ciclo abierto actual (posterior al último corte), llama con `month=0, year=0`."
             ),
         }
     return res
@@ -484,6 +490,40 @@ async def obtener_estado_mensual_pension(product_id: int, month: int, year: int)
         "/o/api/product-info/profuture/statement/",
         json_body={"productId": str(product_id), "month": month, "year": year},
     )
+
+
+@mcp.tool()
+async def obtener_estado_prestamo(product_id: int) -> dict[str, Any]:
+    """Obtiene el estado, saldos (capital, cuota actual, mora, total) y detalle de un préstamo o hipoteca."""
+    state = await session.call_readonly("GET", f"/o/api/product-info/loan/state/{product_id}")
+    if isinstance(state, dict) and state.get("error"):
+        return state
+    detail = await session.call_readonly("GET", f"/o/api/product-info/loan/{product_id}")
+    return {"state": state, "detail": detail}
+
+
+@mcp.tool()
+async def obtener_pagos_prestamo(product_id: int, last_record: int = 0) -> Any:
+    """Obtiene el historial de pagos realizados a un préstamo o hipoteca (capital, interés, FECI, seguro, mora).
+
+    - Con `last_record=0` (por defecto): devuelve los primeros pagos (`initial-payments`).
+    - Con `last_record > 0` (ej. `10`, `20`): pagina registros adicionales (`see-more`).
+    """
+    if last_record > 0:
+        return await session.call_readonly("GET", f"/o/api/product-info/loan/see-more/{product_id}/{last_record}")
+    return await session.call_readonly("GET", f"/o/api/product-info/loan/initial-payments/{product_id}")
+
+
+@mcp.tool()
+async def obtener_transacciones_programadas() -> Any:
+    """Obtiene todas las transacciones programadas/recurrentes a futuro (monto, frecuencia, cuenta origen, destino y estado)."""
+    return await session.call_readonly("GET", "/o/api/transaction/scheduled/state")
+
+
+@mcp.tool()
+async def obtener_historial_transaccion_programada(scheduled_id: int) -> Any:
+    """Obtiene el historial de ejecuciones pasadas de una transacción programada por su `id`."""
+    return await session.call_readonly("GET", f"/o/api/transaction/scheduled/{scheduled_id}/history")
 
 
 async def _collect_all_transactions(
@@ -539,14 +579,19 @@ async def _collect_all_transactions(
 
         elif is_credit_card(acc):
             classified_count += 1
-            for month, year in months_in_range(init_date, end_date):
+            periods: list[tuple[int, int]] = [(0, 0), *months_in_range(init_date, end_date)]
+            for month, year in periods:
                 raw_cc = await session.call_readonly(
                     "POST",
                     "/o/api/product-info/credit-card/find",
                     json_body={"productId": str(pid), "month": month, "year": year},
                 )
                 if isinstance(raw_cc, dict) and raw_cc.get("error"):
-                    errors.append(f"{acc.get('name')} {year}-{month:02d}: {raw_cc.get('message')}")
+                    # Closed-statement queries for an open/future month return 400;
+                    # ignore that when we also query the open cycle (0, 0).
+                    if month != 0 and raw_cc.get("status") == 400:
+                        continue
+                    errors.append(f"{acc.get('name')} (pid={pid}) {year}-{month:02d}: {raw_cc.get('message')}")
                 else:
                     posted.extend(normalize_credit_card_movements(raw_cc, acc))
 

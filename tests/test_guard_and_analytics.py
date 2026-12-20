@@ -15,6 +15,7 @@ from bgeneral_mcp.analytics import (
     is_credit_card,
     is_saving_account,
     months_in_range,
+    normalize_credit_card_movements,
     normalize_pending_transit,
 )
 from bgeneral_mcp.guard import ReadOnlyViolationError, assert_read_only
@@ -34,6 +35,22 @@ class TestReadOnlyGuard(unittest.TestCase):
         self.assertEqual(
             assert_read_only("GET", "/o/api/product-info/profuture/state/1").name,
             "profuture_state",
+        )
+        self.assertEqual(
+            assert_read_only("GET", "/o/api/product-info/loan/state/5").name,
+            "loan_state",
+        )
+        self.assertEqual(
+            assert_read_only("GET", "/o/api/product-info/loan/see-more/5/10").name,
+            "loan_see_more",
+        )
+        self.assertEqual(
+            assert_read_only("GET", "/o/api/transaction/scheduled/state").name,
+            "scheduled_state",
+        )
+        self.assertEqual(
+            assert_read_only("GET", "/o/api/transaction/scheduled/965056/history").name,
+            "scheduled_history",
         )
 
     def test_blocks_mutations_and_rpc(self) -> None:
@@ -147,7 +164,7 @@ class TestAnalyticsAndTimezone(unittest.TestCase):
                         "name": "Ahorros",
                         "sortId": 2,
                         "accounts": [
-                            {"name": "Cuenta Ahorro", "productType": "product-deposit-account", "type": 4}
+                            {"name": "Cuenta Personal", "sequence": 0, "productType": "product-deposit-account", "type": 4}
                         ],
                     }
                 ],
@@ -159,18 +176,61 @@ class TestAnalyticsAndTimezone(unittest.TestCase):
                 "products": [
                     {
                         "name": "VISA",
-                        "sortId": 4,
+                        "sortId": 5,
                         "accounts": [
-                            {"name": "VISA CONNECTMILES", "productType": "product-credit-card-account", "type": 43}
+                            {
+                                "id": "999999",
+                                "sequence": 4,
+                                "name": "VISA CONNECTMILES",
+                                "productType": "product-credit-card-account",
+                                "type": 43,
+                            }
                         ],
                     }
                 ],
             },
         ]
         accounts = extract_accounts(raw)
-        self.assertEqual([a["portal_id"] for a in accounts], [2, 4])
+        self.assertEqual([a["portal_id"] for a in accounts], [0, 4])
         self.assertTrue(is_saving_account(accounts[0]))
         self.assertTrue(is_credit_card(accounts[1]))
+
+    def test_normalize_credit_card_open_cycle_movements(self) -> None:
+        raw = {
+            "associatedCreditCardMovement": [
+                {
+                    "card": {"idCard": {"maskCardNumber": "**** 8531"}},
+                    "movement": [
+                        {
+                            "id": "VT1",
+                            "dateMovement": 1797017854000,
+                            "natureMovement": "C",
+                            "amountMovement": 500.00,
+                            "description": "GRACIAS POR SU PAGO",
+                        }
+                    ],
+                },
+                {
+                    "card": {"idCard": {"maskCardNumber": "**** 9067"}},
+                    "movement": [
+                        {
+                            "id": "VT2",
+                            "dateMovement": 1797709054000,
+                            "natureMovement": "D",
+                            "amountMovement": 41.60,
+                            "description": "CINEPOLIS DULCERIA",
+                            "category": {"description": "Entretenimiento"},
+                        }
+                    ],
+                },
+            ]
+        }
+        txs = normalize_credit_card_movements(raw, {"name": "VISA", "portal_id": 4, "masked_number": "**** 8531"})
+        self.assertEqual(len(txs), 2)
+        self.assertEqual(txs[0]["direction"], "credit")
+        self.assertEqual(txs[1]["direction"], "debit")
+        self.assertEqual(txs[1]["category"], "Entretenimiento")
+        self.assertEqual(txs[1]["masked_number"], "**** 9067")
 
 
 if __name__ == "__main__":

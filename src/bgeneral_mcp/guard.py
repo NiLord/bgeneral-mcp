@@ -25,6 +25,7 @@ READ_ONLY_ENDPOINTS: tuple[ReadOnlyEndpoint, ...] = (
     ReadOnlyEndpoint("GET", re.compile(r"^/o/api/dashboard/product$"), "dashboard_products"),
     ReadOnlyEndpoint("GET", re.compile(r"^/o/api/dashboard/services/visibility$"), "dashboard_visibility"),
     ReadOnlyEndpoint("GET", re.compile(r"^/o/api/dashboard/next-transactions/init$"), "dashboard_next_transactions"),
+    ReadOnlyEndpoint("GET", re.compile(r"^/o/api/dashboard/credit-card/balance/\d+$"), "dashboard_cc_balance"),
     ReadOnlyEndpoint("POST", re.compile(r"^/o/api/dashboard/last-movements/\d+$"), "dashboard_last_movements"),
     # Savings accounts
     ReadOnlyEndpoint("GET", re.compile(r"^/o/api/product-info/saving-account/state/\d+$"), "saving_state"),
@@ -60,6 +61,14 @@ READ_ONLY_ENDPOINTS: tuple[ReadOnlyEndpoint, ...] = (
     # Pro-Futuro pension
     ReadOnlyEndpoint("GET", re.compile(r"^/o/api/product-info/profuture/state/\d+$"), "profuture_state"),
     ReadOnlyEndpoint("POST", re.compile(r"^/o/api/product-info/profuture/statement/$"), "profuture_statement"),
+    # Loans / Mortgages
+    ReadOnlyEndpoint("GET", re.compile(r"^/o/api/product-info/loan/state/\d+$"), "loan_state"),
+    ReadOnlyEndpoint("GET", re.compile(r"^/o/api/product-info/loan/\d+$"), "loan_detail"),
+    ReadOnlyEndpoint("GET", re.compile(r"^/o/api/product-info/loan/initial-payments/\d+$"), "loan_initial_payments"),
+    ReadOnlyEndpoint("GET", re.compile(r"^/o/api/product-info/loan/see-more/\d+/\d+$"), "loan_see_more"),
+    # Scheduled / recurring transactions (read-only)
+    ReadOnlyEndpoint("GET", re.compile(r"^/o/api/transaction/scheduled/state$"), "scheduled_state"),
+    ReadOnlyEndpoint("GET", re.compile(r"^/o/api/transaction/scheduled/\d+/history$"), "scheduled_history"),
 )
 
 MUTATION_BLOCKLIST: tuple[re.Pattern[str], ...] = (

@@ -40,11 +40,14 @@ def extract_accounts(dashboard_products: Any) -> list[dict[str, Any]]:
                     (
                         val
                         for val in (
-                            acc.get("sortId"),
-                            acc.get("id"),
                             acc.get("portalId"),
+                            acc.get("sequence"),
                             acc.get("productId"),
+                            product.get("portalId"),
+                            product.get("productId"),
+                            acc.get("sortId"),
                             product.get("sortId"),
+                            acc.get("id"),
                             product.get("id"),
                         )
                         if val is not None
