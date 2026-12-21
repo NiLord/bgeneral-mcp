@@ -84,7 +84,7 @@ class BankSessionManager:
                 await asyncio.sleep(KEEP_ALIVE_INTERVAL_SECONDS)
                 if self._client is None:
                     break
-                res = await self.call_readonly("GET", "/o/api/dashboard/services/visibility")
+                res = await self.call_readonly("GET", "/o/api/dashboard/product")
                 if isinstance(res, dict) and res.get("error") == "SESSION_EXPIRED":
                     break
         except asyncio.CancelledError:
@@ -195,7 +195,7 @@ class BankSessionManager:
         except httpx.HTTPError as exc:
             return {"error": "NETWORK_ERROR", "message": f"Error de conexión con el banco: {type(exc).__name__}"}
 
-        if response.status_code in {401, 403, 302}:
+        if response.status_code in {401, 403, 302, 565}:
             await self.disconnect()
             return {
                 "error": "SESSION_EXPIRED",
@@ -272,7 +272,7 @@ async def estado_sesion() -> dict[str, Any]:
     status = session.status_summary()
     if not status["connected"]:
         return status
-    probe = await session.call_readonly("GET", "/o/api/dashboard/services/visibility")
+    probe = await session.call_readonly("GET", "/o/api/dashboard/product")
     if isinstance(probe, dict) and probe.get("error") == "SESSION_EXPIRED":
         return {"connected": False, "message": probe["message"]}
     return {**session.status_summary(), "valid": True}

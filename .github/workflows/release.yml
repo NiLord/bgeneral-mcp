@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
@@ -50,3 +50,11 @@ jobs:
           generate_release_notes: true
           files: |
             release-assets/*
+
+  deploy-pi:
+    needs: release
+    runs-on: [self-hosted, linux, ARM64, bgeneral-mcp]
+    timeout-minutes: 10
+    steps:
+      - name: Deploy tagged release of bgeneral-mcp on valvis-pi
+        run: sudo /usr/local/sbin/valvis-git-deploy bgeneral-mcp "${GITHUB_REF_NAME}"

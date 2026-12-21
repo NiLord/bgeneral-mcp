@@ -233,5 +233,23 @@ class TestAnalyticsAndTimezone(unittest.TestCase):
         self.assertEqual(txs[1]["masked_number"], "**** 9067")
 
 
+class TestSessionExpiry565(unittest.IsolatedAsyncioTestCase):
+    async def test_http_565_clears_session_and_returns_expired(self) -> None:
+        import httpx
+        from bgeneral_mcp.server import BASE_URL, BankSessionManager
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(565, json={"error": "session invalidated"})
+
+        mgr = BankSessionManager()
+        mgr._client = httpx.AsyncClient(base_url=BASE_URL, transport=httpx.MockTransport(handler))
+        mgr._created_at = 1.0
+        mgr._last_activity = 1.0
+
+        res = await mgr.call_readonly("GET", "/o/api/dashboard/product")
+        self.assertEqual(res["error"], "SESSION_EXPIRED")
+        self.assertFalse(mgr.is_connected)
+
+
 if __name__ == "__main__":
     unittest.main()
